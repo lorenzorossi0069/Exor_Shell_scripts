@@ -72,6 +72,20 @@ use `./cve_cherry_pick_xxx.sh`: it confirms every step, amends each cherry-picke
 commit (only if it is the last of its branch) to `BSP-<id> CVE-<id> …`
 (design notes and requirements in `cve_cherry_pick_xxx.md`).
 
+## Jira scripts
+
+Both read the Jira credentials from `JIRA_EMAIL`/`JIRA_API_TOKEN` or `~/.config/jira_credentials`
+(never stored in the scripts or in this workspace).
+
+- `./first_new_cve_links.py '<jira issues URL>'` prints the links in the description of the first
+  `priority = Highest AND status = New` ticket of a Jira search page (e.g. filter 15287), in the page's
+  sort order; `--priority` / `--status` change the conditions. It checks the login first, because Jira
+  answers a search with bad credentials with no ticket instead of an error
+  (design notes and requirements in `first_new_cve_links.md`).
+- `./workInProgress_CVEs.sh [-o file]` saves the Highest CVE tickets assigned to the user, status
+  Analysis then Closed, to `workInProgress_CVEs.txt`
+  (design notes and requirements in `workInProgress_CVEs.md`).
+
 ## Cross-tree cherry-picking
 
 To move commits between trees, add the other tree as a local remote so it acts like a branch of the same repo:

@@ -11,14 +11,6 @@ END { flush() }
 
 
 
-
-
-
-
-
-
-
-
 awk -v bad=bad_defconfigs.txt '
 function flush(  i) {
     for (i = 1; i <= n; i++)

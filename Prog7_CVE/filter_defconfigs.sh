@@ -7,9 +7,6 @@
 #   -n          print only the defconfig names
 #   -o output   write to file instead of stdout
 
-#reference chat name: " Filter kernel defconfig " in:
-# https://claude.ai/chat/63cab0ba-de80-4e36-bbc9-b9c3fbed7243
-
 usage() {
     echo "Usage: $0 [-l] [-n] [-o output] logfile" >&2
     exit 1
@@ -51,3 +48,4 @@ if [ -n "$output" ]; then
 else
     run "$1"
 fi
+

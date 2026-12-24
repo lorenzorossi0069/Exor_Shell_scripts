@@ -1,0 +1,9 @@
+lke/
+imx6linux/
+stm32_linux/
+kernel_org_linux/
+yocto-meta-exorint/
+*.txt
+*.log
+*.lnk
+

@@ -1,5 +1,30 @@
-This document describes how to apply CVE to all kernel source trees of products from EXOR INTERNATIONAL (Via Monte Fiorino, Italy) 
+# CVE automation
 
+This document describes helping tools to apply CVE related to linux kernels 5.10.y
+In the second part contains the prompts used to produce the various scripts
+The same scripts can also be documented/recreated starting with Claude's generated *.md files with the same name as *.sh
+Read also INFO_script_cheatsheet.mdINFO_script_cheatsheet.md
+
+
+The scripts here, allows this workflow:
+1) apply a patch manually to a single branch
+2) use cve_cherry_pick.sh to transfer the same commit to all other kernel branches 
+3) use releaseKernelsAndRecipes.sh to push committed kernel, and update yocto-meta-exorint recipes
+4) update ticket on Jira  (still manual operation)
+
+Note about point 1:
+In cases when a patch requires other preliminary patches, it is possible to manually look history of function in a file with findAllPatchesOf.sh <FUNCTION_NAME> <FILE>
+This approach works for patches relative to functions in files. It is not very good in particular cases, like a patch to a Makefile
+If a patch is not found for the kernel that we are working with (here 5.10.y), it may have not (yet) backported), 
+so in this case it is possible to look for it on nearest most recent kernel (eg 5.15.y and so on)
+The complete delegation of analisys of above two problems to AI is promising: 
+it often provides names of prerequisite patches, link to source tree, or even porting to suit to custom kernel
+
+Note about point 4:
+This step is still manually done. Also here AI could help
+
+
+## GENERAL INFORMATIONS
 There are 3 kernel source trees under the same folder (/home/me/WS/CVE)
 
 first source tree is for IMX platform and it is under
@@ -112,9 +137,6 @@ origin	git@bitbucket.org:exorint/imx6linux.git (fetch)
 origin	git@bitbucket.org:exorint/imx6linux.git (push)
 
 
-
-
-
 #edit ticket on atlassian.
 a web link should be prompted, for example:
 https://exorint.atlassian.net/issues?filter=15287
@@ -160,11 +182,10 @@ if it is a whitelist, it must be filled with "N/A" (be careful not to use "NA": 
 else, if it refers to a build, its number is found in yocto recipe yocto-meta-exorint
 
 
-==============================================================================
-||||||||||||||||||||||||||||||||||||||--0--|||||||||||||||||||||||||||||||||||
-==============================================================================
 
-EXTRA INGREDIENTS FOR AUTOMATION:
+
+
+## EXTRA INGREDIENTS FOR AUTOMATION:
 
 ) 
 grep '^+++ b/' <CVEpatch>.patch | sed 's|+++ b/||'
@@ -229,6 +250,9 @@ find . -name '*.o'  >  $HOME/WS/CVE/objList32_${repo}.txt
 find . -name '*.ko' >> $HOME/WS/CVE/objList32_${repo}.txt
 
 
+## PROMPTS USED TO GENERATE SCRIPTS
+Refer also to *.md with same name as *.sh script
+
 ==============================================================================
 ||||||||||||||||||||||||||||||||||||||--1--|||||||||||||||||||||||||||||||||||
 check_cve_commits.sh
@@ -248,8 +272,6 @@ During this test there is no need to edit anything, and inform user if in some o
 
 as aside work, also write a shell script to do this
 Name it check_cve_commits.sh
-
-
 
 
 
@@ -434,11 +456,11 @@ chech with git status if a push can be done safely
 do git push
 Name it pushAllRecipes.sh, prepare md file  and update claude.md
 
-
+ 
 ==============================================================================
 ||||||||||||||||||||||||||||||||||||||--11--|||||||||||||||||||||||||||||||||||
 releaseKernelsAndRecipes.sh
-NOT YET DONE
+Merge of previous scripts to do all the steps from when kernel patches have been committed locally up to push of yocto recipes
 ==============================================================================
 do a single script which merges and optimizes all operation of following scripts:
  commitChangesList.sh 

@@ -1,3 +1,5 @@
+INFO: manuale-degli-scripts
+
 findAllPatchesOf.sh = è in source tree kernel_org_linux
 
 filter_defconfigs.sh

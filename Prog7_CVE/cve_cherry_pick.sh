@@ -5,8 +5,9 @@
 # Interactive. Asks for:
 #   1. source repo and branch   (default: the repo you are in, and its current branch)
 #   2. commit to cherry-pick    (default: the last commit of the source branch)
-#   3. target(s): one of the known repo/branch pairs from cve-check-repos-branches.md,
-#      all of them, or any other repo/branch (chosen from "git branch")
+#   3. target(s): one of the known repo/branch pairs from file_listing_repos_and_branches_for_Kernel.md,
+#      all of them, or another branch of one of those repos (chosen from "git branch")
+# Source and target repos can only be those listed in that file.
 # Then, for each target:
 #   - git switch to the target branch (refused if the repo has uncommitted changes to
 #     tracked files or a merge/rebase/cherry-pick in progress)
@@ -18,12 +19,12 @@
 # The target repos are left on the target branch, so the result can be inspected.
 #
 # Environment (for testing): CVE_WS = workspace folder (default: this script's folder),
-# CVE_LIST_MD = file with the repo/branch table (default: $CVE_WS/cve-check-repos-branches.md).
+# CVE_LIST_MD = file with the repo/branch table (default: $CVE_WS/file_listing_repos_and_branches_for_Kernel.md).
 
 set -u
 
 WS=${CVE_WS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
-LIST_MD=${CVE_LIST_MD:-$WS/cve-check-repos-branches.md}
+LIST_MD=${CVE_LIST_MD:-$WS/file_listing_repos_and_branches_for_Kernel.md}
 PREFIX_RE='^BSP-[0-9]+ CVE-[0-9]{4}-[0-9]+'
 
 if [ -t 1 ]; then
@@ -34,7 +35,7 @@ fi
 
 case ${1:-} in
 -h | --help)
-	sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'
 	exit 0
 	;;
 esac
@@ -63,6 +64,17 @@ resolve_repo() {
 	git -C "$p" rev-parse --show-toplevel 2>/dev/null
 }
 
+# resolve_listed_repo <name or path>: like resolve_repo, but only for the repos in the table
+resolve_listed_repo() {
+	local top id n
+	top=$(resolve_repo "$1") || return 1
+	id=$(real_path "$top")
+	for n in "${REPOS[@]}"; do
+		[ "$(real_path "$WS/$n")" = "$id" ] && { echo "$top"; return 0; }
+	done
+	return 1
+}
+
 is_branch() { git -C "$1" show-ref --verify --quiet "refs/heads/$2"; }
 
 real_path() { (cd "$1" 2>/dev/null && pwd -P); }
@@ -88,14 +100,18 @@ busy() {
 [ -f "$LIST_MD" ] || die "list of repos/branches not found: $LIST_MD"
 mapfile -t PAIRS < <(sed -nE 's/^\|[[:space:]]*[0-9]+[[:space:]]*\|[[:space:]]*`([^`]+)`[[:space:]]*\|[[:space:]]*`([^`]+)`.*$/\1:\2/p' "$LIST_MD")
 ((${#PAIRS[@]})) || die "no repo/branch pairs found in the table of $LIST_MD"
+# the repos of those pairs, without duplicates
+mapfile -t REPOS < <(printf '%s\n' "${PAIRS[@]%%:*}" | awk '!seen[$0]++')
 
 # ---- 1. source repo and branch ----------------------------------------------
 echo "${BOLD}Source${RESET}"
-def_repo=$(git rev-parse --show-toplevel 2>/dev/null || true)
+echo "Repos (from $(basename "$LIST_MD")): ${REPOS[*]}"
+# the current repo is the default only if it is a listed one
+def_repo=$(resolve_listed_repo "$PWD" || true)
 [[ -n $def_repo && $def_repo == "$WS"/* ]] && def_repo=${def_repo#"$WS"/}
 ask "Source repo (name or path)" "$def_repo"
-[ -n "$REPLY" ] || die "no source repo given (and the current folder is not a git repo)"
-src_repo=$(resolve_repo "$REPLY") || die "'$REPLY' is not a git repository"
+[ -n "$REPLY" ] || die "no source repo given (and the current folder is not in a listed repo)"
+src_repo=$(resolve_listed_repo "$REPLY") || die "'$REPLY' is not one of the listed repos: ${REPOS[*]}"
 src_name=$(basename "$src_repo")
 src_id=$(real_path "$src_repo")
 
@@ -133,15 +149,15 @@ done
 echo "Known repo/branch pairs (from $(basename "$LIST_MD")):"
 for i in "${!cands[@]}"; do printf '  %d) %s\n' $((i + 1)) "${cands[i]}"; done
 echo "  a) all of the above"
-echo "  o) other repo/branch"
+echo "  o) other branch of a listed repo"
 targets=()
 while ((${#targets[@]} == 0)); do
 	ask "Choose target" ""
 	case $REPLY in
 	a | A) targets=("${cands[@]}") ;;
 	o | O)
-		ask "Target repo (name or path)" ""
-		tr=$(resolve_repo "$REPLY") || { echo "'$REPLY' is not a git repository"; continue; }
+		ask "Target repo (${REPOS[*]})" ""
+		tr=$(resolve_listed_repo "$REPLY") || { echo "'$REPLY' is not one of the listed repos: ${REPOS[*]}"; continue; }
 		echo "Local branches in $(basename "$tr"):"
 		git -C "$tr" branch | sed 's/^/  /'
 		ask "Target branch" "$(git -C "$tr" symbolic-ref --quiet --short HEAD || true)"

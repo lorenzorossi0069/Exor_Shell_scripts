@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Save the Highest-priority CVE tickets assigned to me into a text file,
 # in two sections: status Analysis, then status Closed.
+# At the end the Analysis section is also shown on the terminal.
 #
 # Credentials (never stored in this script):
 #   JIRA_EMAIL      your Atlassian login e-mail
@@ -10,7 +11,7 @@
 #   JIRA_API_TOKEN=xxxxxxxx
 #
 # Usage: ./workInProgress_CVEs.sh [-o output_file] [-h]
-#   default output file: workInProgress_CVEs.txt (in the current directory)
+#   default output file: workInProgress_CVEs.txt, in the folder of this script
 
 set -euo pipefail
 
@@ -19,10 +20,10 @@ BASE_JQL='project = BSP AND issuetype = CVE AND priority = Highest AND assignee 
 ORDER='ORDER BY duedate ASC, updated DESC'
 # Fields: CVE Code, CVE Package Name, CVE Rating
 FIELDS='["summary","status","duedate","updated","customfield_10168","customfield_10152","customfield_10144"]'
-OUT="workInProgress_CVEs.txt"
+OUT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/workInProgress_CVEs.txt"
 CRED_FILE="$HOME/.config/jira_credentials"
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while getopts "o:h" opt; do
     case $opt in
@@ -98,3 +99,6 @@ trap 'rm -f "$tmp"' EXIT
 mv "$tmp" "$OUT"
 trap - EXIT
 echo "Saved to $OUT"
+echo
+# show the Analysis section: from its title to the blank line that ends it
+sed -n '/^=== 1\. /,/^$/p' "$OUT"

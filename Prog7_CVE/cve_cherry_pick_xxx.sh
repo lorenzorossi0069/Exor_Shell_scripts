@@ -5,34 +5,37 @@
 # is amended to "BSP-<id> CVE-...", and at the end the source commit is amended the same way.
 #
 # Interactive. Asks for:
-#   1. source repo and branch   (default: the repo you are in, and its current branch)
+#   1. source repo and branch   (default: the repo you are in, and its current branch); the
+#      repo must be one of those listed in file_listing_repos_and_branches_for_Kernel.md
 #   2. commit to cherry-pick    (default: the last commit of the source branch); its subject
 #      must start with "xxx-<id> CVE-<yyyy>-<nnnnn>" (exactly three lowercase "x")
-#   3. target(s): one of the known repo/branch pairs from cve-check-repos-branches.md,
-#      all of them, or any other repo/branch (chosen from "git branch")
+#   3. target(s): one of the repo/branch pairs listed in file_listing_repos_and_branches_for_Kernel.md, or all
+#      of them. Only those pairs can be targets: cherry-pick and amend are never offered for
+#      any other repo/branch.
 # Then, for each target:
 #   - if the target branch already has a commit starting with "BSP-<id> CVE-..." or
 #     "xxx-<id> CVE-..." (same ids), it stops there: "commit already found in target repo!"
-#   - asks for confirmation (showing the commit one-line), then: git switch to the target
-#     branch, git fetch the remote pointing to the source repo (if a different repo),
-#     git cherry-pick
-#   - asks for confirmation (showing the one-line), then git commit --amend to replace
-#     "xxx-" with "BSP-" at the start of the subject (the rest of the message is unchanged)
+#   - asks for confirmation once (showing the commit one-line and the new subject), then:
+#     git switch to the target branch, git fetch the remote pointing to the source repo
+#     (if a different repo), git cherry-pick, and git commit --amend to replace "xxx-" with
+#     "BSP-" at the start of the subject (the rest of the message is unchanged)
 #   - shows git log --oneline -1
 # Finally it asks for confirmation and amends the source commit the same way. This is only
-# done when the commit is the last one of the source branch (otherwise it would need a
-# rebase, which this script does not do).
+# done when the source repo/branch is listed in file_listing_repos_and_branches_for_Kernel.md and the commit is
+# the last one of the source branch (otherwise it would need a rebase, which this script does
+# not do).
 # A repo is not touched if it has uncommitted changes to tracked files or a
-# merge/rebase/cherry-pick in progress. Target repos are left on the target branch,
-# the source repo on the source branch.
+# merge/rebase/cherry-pick in progress. At the end (also on error or Ctrl-C) every repo
+# the script switched is switched back to the branch it was on at the start, except a repo
+# left with a failed cherry-pick to resolve.
 #
 # Environment (for testing): CVE_WS = workspace folder (default: this script's folder),
-# CVE_LIST_MD = file with the repo/branch table (default: $CVE_WS/cve-check-repos-branches.md).
+# CVE_LIST_MD = file with the repo/branch table (default: $CVE_WS/file_listing_repos_and_branches_for_Kernel.md).
 
 set -u
 
 WS=${CVE_WS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
-LIST_MD=${CVE_LIST_MD:-$WS/cve-check-repos-branches.md}
+LIST_MD=${CVE_LIST_MD:-$WS/file_listing_repos_and_branches_for_Kernel.md}
 XXX_RE='^xxx-([0-9]+) (CVE-[0-9]{4}-[0-9]+)'
 
 if [ -t 1 ]; then
@@ -81,6 +84,17 @@ resolve_repo() {
 	git -C "$p" rev-parse --show-toplevel 2>/dev/null
 }
 
+# resolve_listed_repo <name or path>: like resolve_repo, but only for the repos in the table
+resolve_listed_repo() {
+	local top id n
+	top=$(resolve_repo "$1") || return 1
+	id=$(real_path "$top")
+	for n in "${REPOS[@]}"; do
+		[ "$(real_path "$WS/$n")" = "$id" ] && { echo "$top"; return 0; }
+	done
+	return 1
+}
+
 is_branch() { git -C "$1" show-ref --verify --quiet "refs/heads/$2"; }
 
 real_path() { (cd "$1" 2>/dev/null && pwd -P); }
@@ -102,14 +116,49 @@ busy() {
 	return 1
 }
 
-# switch_to <repo> <branch>: git switch if not already there
+# Branch (or, if detached, commit) each repo was on before the script first switched it.
+declare -A ORIG_BRANCH=() ORIG_SHA=()
+
+# switch_to <repo> <branch>: git switch if not already there (remembering where the repo was)
 switch_to() {
 	local cur
 	cur=$(git -C "$1" symbolic-ref --quiet --short HEAD || true)
 	[ "$cur" = "$2" ] && return 0
+	if [ -z "${ORIG_SHA[$1]:-}" ]; then
+		ORIG_SHA[$1]=$(git -C "$1" rev-parse HEAD)
+		ORIG_BRANCH[$1]=$cur
+	fi
 	echo "git switch $2"
 	git -C "$1" switch -q "$2" || { echo "${RED}ERROR:${RESET} git switch failed"; return 1; }
 }
+
+# restore: switch every repo switched by switch_to back to where it was at the start.
+# A busy repo (e.g. a failed cherry-pick to resolve) is left where it is, with a warning.
+RESTORED=0
+restore() {
+	local r back why
+	((RESTORED)) && return 0
+	RESTORED=1
+	((${#ORIG_SHA[@]})) || return 0
+	echo
+	echo "${BOLD}==> switching back to the initial branches${RESET}"
+	for r in "${!ORIG_SHA[@]}"; do
+		back=${ORIG_BRANCH[$r]:-${ORIG_SHA[$r]:0:10} (detached)}
+		if why=$(busy "$r"); then
+			echo "${YELLOW}WARNING:${RESET} $(basename "$r") left on $(git -C "$r" symbolic-ref --quiet --short HEAD || echo detached HEAD), not switched back to $back:"
+			echo "  $why"
+			continue
+		fi
+		echo "$(basename "$r"): git switch $back"
+		if [ -n "${ORIG_BRANCH[$r]}" ]; then
+			git -C "$r" switch -q "${ORIG_BRANCH[$r]}"
+		else
+			git -C "$r" switch -q --detach "${ORIG_SHA[$r]}"
+		fi || echo "${RED}ERROR:${RESET} could not switch $(basename "$r") back to $back"
+	done
+}
+trap restore EXIT
+trap 'exit 130' INT TERM
 
 # amend_head <repo>: replace "xxx-" with "BSP-" at the start of HEAD's subject; the rest of
 # the message is kept byte for byte (raw message from cat-file, committed verbatim)
@@ -127,14 +176,18 @@ amend_head() {
 [ -f "$LIST_MD" ] || die "list of repos/branches not found: $LIST_MD"
 mapfile -t PAIRS < <(sed -nE 's/^\|[[:space:]]*[0-9]+[[:space:]]*\|[[:space:]]*`([^`]+)`[[:space:]]*\|[[:space:]]*`([^`]+)`.*$/\1:\2/p' "$LIST_MD")
 ((${#PAIRS[@]})) || die "no repo/branch pairs found in the table of $LIST_MD"
+# the repos of those pairs, without duplicates
+mapfile -t REPOS < <(printf '%s\n' "${PAIRS[@]%%:*}" | awk '!seen[$0]++')
 
 # ---- 1. source repo and branch ----------------------------------------------
 echo "${BOLD}Source${RESET}"
-def_repo=$(git rev-parse --show-toplevel 2>/dev/null || true)
+echo "Repos (from $(basename "$LIST_MD")): ${REPOS[*]}"
+# the current repo is the default only if it is a listed one
+def_repo=$(resolve_listed_repo "$PWD" || true)
 [[ -n $def_repo && $def_repo == "$WS"/* ]] && def_repo=${def_repo#"$WS"/}
 ask "Source repo (name or path)" "$def_repo"
-[ -n "$REPLY" ] || die "no source repo given (and the current folder is not a git repo)"
-src_repo=$(resolve_repo "$REPLY") || die "'$REPLY' is not a git repository"
+[ -n "$REPLY" ] || die "no source repo given (and the current folder is not in a listed repo)"
+src_repo=$(resolve_listed_repo "$REPLY") || die "'$REPLY' is not one of the listed repos: ${REPOS[*]}"
 src_name=$(basename "$src_repo")
 src_id=$(real_path "$src_repo")
 
@@ -165,32 +218,28 @@ git -C "$src_repo" merge-base --is-ancestor "$sha" "$src_branch" ||
 	echo "${YELLOW}WARNING:${RESET} ${sha:0:10} is not on $src_name:$src_branch"
 
 # ---- 3. target(s) -----------------------------------------------------------
+# Only the pairs listed in $LIST_MD can be targets (minus the source pair itself).
 echo
 echo "${BOLD}Target${RESET}"
 cands=()
+src_listed=0 # is the source repo/branch one of the listed pairs?
 for p in "${PAIRS[@]}"; do
 	r=$(resolve_repo "${p%%:*}" || true)
-	[ -n "$r" ] && [ "$(real_path "$r")" = "$src_id" ] && [ "${p#*:}" = "$src_branch" ] && continue
+	if [ -n "$r" ] && [ "$(real_path "$r")" = "$src_id" ] && [ "${p#*:}" = "$src_branch" ]; then
+		src_listed=1
+		continue
+	fi
 	cands+=("$p")
 done
-echo "Known repo/branch pairs (from $(basename "$LIST_MD")):"
+((${#cands[@]})) || die "no target: $(basename "$LIST_MD") lists no repo/branch other than the source"
+echo "Repo/branch pairs listed in $(basename "$LIST_MD"):"
 for i in "${!cands[@]}"; do printf '  %d) %s\n' $((i + 1)) "${cands[i]}"; done
 echo "  a) all of the above"
-echo "  o) other repo/branch"
 targets=()
 while ((${#targets[@]} == 0)); do
 	ask "Choose target" ""
 	case $REPLY in
 	a | A) targets=("${cands[@]}") ;;
-	o | O)
-		ask "Target repo (name or path)" ""
-		tr=$(resolve_repo "$REPLY") || { echo "'$REPLY' is not a git repository"; continue; }
-		echo "Local branches in $(basename "$tr"):"
-		git -C "$tr" branch | sed 's/^/  /'
-		ask "Target branch" "$(git -C "$tr" symbolic-ref --quiet --short HEAD || true)"
-		is_branch "$tr" "$REPLY" || { echo "branch '$REPLY' not found"; continue; }
-		targets=("$tr:$REPLY")
-		;;
 	*)
 		if [[ $REPLY =~ ^[0-9]+$ ]] && ((REPLY >= 1 && REPLY <= ${#cands[@]})); then
 			targets=("${cands[REPLY - 1]}")
@@ -202,11 +251,15 @@ while ((${#targets[@]} == 0)); do
 done
 
 echo
-echo "Plan (each step is confirmed separately):"
+echo "Plan (each target, and the source amend, is confirmed separately):"
 echo "  commit: $src_line"
 echo "  new subject: $new_subject"
 for t in "${targets[@]}"; do echo "  cherry-pick + amend into $(basename "${t%%:*}"):${t#*:}"; done
-echo "  then amend the source commit on $src_name:$src_branch"
+if ((src_listed)); then
+	echo "  then amend the source commit on $src_name:$src_branch"
+else
+	echo "  the source commit on $src_name:$src_branch is not amended (not listed in $(basename "$LIST_MD"))"
+fi
 
 # ---- per-target work --------------------------------------------------------
 # find_remote <target repo>: print the name of a remote that points to the source repo
@@ -220,13 +273,11 @@ find_remote() {
 	return 1
 }
 
-AMENDED=0
 # pick_one <target repo> <target branch>
-# returns 0 picked, 3 already there, 4 skipped by the user,
-#         1 cherry-pick failed (left in progress), 2 other error
+# returns 0 picked and amended, 3 already there, 4 skipped by the user,
+#         1 cherry-pick failed (left in progress), 5 picked but the amend failed, 2 other error
 pick_one() {
 	local tr=$1 tb=$2 tn remote="" sug url found out steps
-	AMENDED=0
 	tn=$(basename "$tr")
 	echo
 	echo "${BOLD}==> $tn:$tb${RESET}"
@@ -264,9 +315,10 @@ pick_one() {
 
 	steps="git switch $tb"
 	[ -n "$remote" ] && steps+=", git fetch $remote"
-	steps+=", git cherry-pick ${sha:0:10}"
+	steps+=", git cherry-pick ${sha:0:10}, git commit --amend (xxx- -> BSP-)"
 	echo "Steps: $steps"
-	confirm "Cherry-pick this commit into $tn:$tb?" "$src_line" || { echo "Skipped $tn:$tb."; return 4; }
+	confirm "Cherry-pick and amend this commit into $tn:$tb?" "$src_line" "-> $new_subject" ||
+		{ echo "Skipped $tn:$tb."; return 4; }
 
 	switch_to "$tr" "$tb" || return 2
 	if [ -n "$remote" ]; then
@@ -285,13 +337,10 @@ pick_one() {
 		return 1
 	fi
 
-	if confirm "Amend it in $tn:$tb (xxx- -> BSP-)?" \
-		"$(git -C "$tr" log -1 --format='%h %s')" "-> $new_subject"; then
-		echo "git commit --amend"
-		amend_head "$tr" || { echo "${RED}ERROR:${RESET} git commit --amend failed"; return 2; }
-		AMENDED=1
-	else
-		echo "${YELLOW}Not amended:${RESET} the commit keeps the xxx- subject."
+	echo "git commit --amend"
+	if ! amend_head "$tr"; then
+		echo "${RED}ERROR:${RESET} git commit --amend failed; the commit was picked but keeps the xxx- subject"
+		return 5
 	fi
 	git -C "$tr" --no-pager log --oneline -1
 	return 0
@@ -303,7 +352,8 @@ for t in "${targets[@]}"; do
 	label="$(basename "$tr"):${t#*:}"
 	pick_one "$tr" "${t#*:}"
 	case $? in
-	0) if ((AMENDED)); then picked+=("$label"); else picked+=("$label (not amended)"); fi ;;
+	0) picked+=("$label") ;;
+	5) errors+=("$label (picked, amend failed)") ;;
 	3) already+=("$label") ;;
 	4) skipped+=("$label") ;;
 	1) errors+=("$label (cherry-pick in progress)"); break ;;
@@ -315,7 +365,10 @@ done
 echo
 echo "${BOLD}==> source $src_name:$src_branch${RESET}"
 src_status=""
-if [ "$(git -C "$src_repo" rev-parse "$src_branch")" != "$sha" ]; then
+if ! ((src_listed)); then
+	echo "${YELLOW}Not amended:${RESET} $src_name:$src_branch is not listed in $(basename "$LIST_MD")."
+	src_status="not amended (not listed in $(basename "$LIST_MD"))"
+elif [ "$(git -C "$src_repo" rev-parse "$src_branch")" != "$sha" ]; then
 	echo "${YELLOW}Not amended:${RESET} ${sha:0:10} is not the last commit of $src_branch;"
 	echo "amending it would need a rebase (history rewrite), which this script does not do."
 	src_status="not amended (not the last commit of the branch)"
@@ -348,6 +401,8 @@ else
 		src_status="not amended (declined)"
 	fi
 fi
+
+restore
 
 # ---- summary ----------------------------------------------------------------
 echo

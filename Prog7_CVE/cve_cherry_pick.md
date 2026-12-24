@@ -15,7 +15,7 @@ message identical so that `check_cve_commits.sh` sees the same message everywher
    containing the current folder, and its checked-out branch).
 2. **Commit ID** is asked for. If not given, the last commit of the source branch is used.
 3. **Target repo and branch** are asked for, listing the options with `git branch`. The known
-   targets are the repo/branch pairs in `cve-check-repos-branches.md`.
+   targets are the repo/branch pairs in `file_listing_repos_and_branches_for_Kernel.md`.
 4. **Move to the target repo and `git switch`** to the target branch.
 5. **If the target repo differs from the source repo, `git fetch` the remote** pointing to the
    source (the user named `virtLKE`, see below).
@@ -24,13 +24,16 @@ message identical so that `check_cve_commits.sh` sees the same message everywher
 7. Otherwise **`git cherry-pick`** the source commit.
 8. **At the end, show the git log of the last commit** (`git log --oneline -1`), to show it has
    been added.
+9. **Only the listed repos.** Source and target repos can only be those in
+   `file_listing_repos_and_branches_for_Kernel.md`. Any local branch of those repos is accepted.
 
 ## Flow
 
-1. Read the repo/branch pairs from the table in `cve-check-repos-branches.md`
+1. Read the repo/branch pairs from the table in `file_listing_repos_and_branches_for_Kernel.md`
    (lines like ``| 1 | `lke` | `ti-rt-linux-5.10.y_pgd_ca` |``).
-2. **Source:** ask for the repo (name or path; a bare name is looked up from the current folder,
-   then in the workspace), list `git branch`, ask for the branch.
+2. **Source:** show the listed repos and ask for one (name or path; a bare name is looked up from
+   the current folder, then in the workspace). Stop if it is not a listed repo; the current repo
+   is the default only if it is listed. Then list `git branch` and ask for the branch.
 3. **Commit:** show the last 5 commits of the source branch, ask for the commit ID. Stop if:
    - the commit doesn't exist,
    - its subject doesn't start with `BSP-<id> CVE-<yyyy>-<nnnnn>`,
@@ -38,7 +41,8 @@ message identical so that `check_cve_commits.sh` sees the same message everywher
    Warn (but continue) if it is not on the source branch.
 4. **Target menu:** the known pairs minus the source pair, numbered, plus:
    - `a` — all of them,
-   - `o` — any other repo; lists its `git branch` and asks for the branch.
+   - `o` — another branch of a listed repo; asks for the repo (an unlisted one is refused and
+     the menu is asked again), lists its `git branch` and asks for the branch.
 5. **Confirmation:** show the commit and the targets, ask `Proceed? (y/N)`. Nothing is changed
    before this.
 6. **For each target:**
@@ -59,6 +63,9 @@ message identical so that `check_cve_commits.sh` sees the same message everywher
   exactly `BSP-<id> CVE-<id>` followed by a space or end of line (so `CVE-2026-1` does not match
   `CVE-2026-12`). Search: `git log --format='%h %s' -F --grep=<prefix> <branch>`, then an
   anchored `grep -E`.
+- **Listed repos are compared by real folder** (`resolve_listed_repo`: the repo's top-level folder
+  against `<workspace>/<repo>` with `pwd -P`), so a path is accepted as well as a name, and another
+  repo that only has the same name is refused.
 - **Remote lookup instead of a fixed `virtLKE`.** The actual remotes are `imx6linux` → `virtLKE`
   and `stm32_linux` → `virtLKE` (both `../lke/`); `lke` has none. So `virtLKE` only works when the
   source is `lke`. The script uses whichever remote of the target resolves to the source repo
@@ -94,13 +101,14 @@ message identical so that `check_cve_commits.sh` sees the same message everywher
 ## Usage
 
 ```sh
-cd ~/WS/CVE/lke && ../cve_cherry_pick.sh     # source defaults to lke and its current branch
-~/WS/CVE/cve_cherry_pick.sh -h               # help
+cd ~/WS_1TB/CVE/lke && ../cve_cherry_pick.sh     # source defaults to lke and its current branch
+~/WS_1TB/CVE/cve_cherry_pick.sh -h               # help
 ```
 
 Example of a session (illustrative; answers after the prompts, empty = default):
 
 ```
+Repos (from file_listing_repos_and_branches_for_Kernel.md): lke imx6linux stm32_linux
 Source repo (name or path) [lke]:
 Source branch [ti-rt-linux-5.10.y_pgd_ca]:
 Commit ID to cherry-pick [c5ff3cc509]:
@@ -119,5 +127,6 @@ throwaway repos instead of the real trees.
 
 ## Related files
 
-- `cve-check-repos-branches.md` — the known repo/branch pairs (read by this script).
+- `file_listing_repos_and_branches_for_Kernel.md` — the known repo/branch pairs (read by this script); the
+  only repos accepted as source or target.
 - `check_cve_commits.sh` / `check_cve_commits.md` — check that the CVE commits match afterwards.

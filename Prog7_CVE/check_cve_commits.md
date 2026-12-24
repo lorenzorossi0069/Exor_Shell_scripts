@@ -22,14 +22,23 @@ switches back at the end.
 3. **Report, don't fix.** Tell the user if a commit is missing in some repo/branch, or if a
    commit message differs from the others. Nothing is edited.
 4. **Fixed list of repo/branch pairs** (6 pairs: 3 in `lke`, 2 in `imx6linux`, 1 in
-   `stm32_linux`). The list and its order are kept in `cve-check-repos-branches.md`,
+   `stm32_linux`). The list and its order are kept in `file_listing_repos_and_branches_for_Kernel.md`,
    next to this file.
-   In the script they are the `DEFAULT_TARGETS` array at the top; keep the two in sync.
-   Repo paths are relative to the script's folder (`~/WS/CVE`).
+   The script reads them from that file's table at startup (into `DEFAULT_TARGETS`), the same
+   file read by `cve_cherry_pick.sh` and `cve_cherry_pick_xxx.sh`, so there is one list to edit.
+   (It used to hold its own copy of the list, to be kept in sync by hand.)
+   `CVE_LIST_MD` overrides the file path (for testing). If the table gives no pairs, the
+   default run stops with exit 2; `-H` and explicit `REPO[:BRANCH]` arguments don't need it.
+   Repo paths are relative to the script's folder (`~/WS_1TB/CVE`).
 5. **Branch reading.** By default each branch is read with `git log <branch>`, without
    switching. With `-S` the script switches each repo to the requested branch itself
    (`git switch`) before reading it. (Originally switching was the default; the user later
    asked to make `git log <branch>` the default and switching opt-in with `-S`.)
+6. **Fix vs. mark in the table.** In the side-by-side table, a `*` is put at the start of
+   the `BSP-x CVE-y` cell when the subject text after the CVE id does not start with
+   `mark affected code` (case-insensitive), so real fixes stand out from
+   "mark affected code" commits. Starting with it, not equal to it: mark commits may carry a
+   note, e.g. `mark affected code (in net/ceph/auth.c)`.
 
 ## Design choices
 
@@ -41,7 +50,11 @@ switches back at the end.
   differs, a `diff -u` against the first branch that has the commit is printed.
 - **Report sections:**
   1. Table of the last N commits side by side (`BSP-x CVE-y` per cell, `*` on differing rows,
-     `!!` on bad-format subjects).
+     `!!` on bad-format subjects). A `*` at the start of the cell (`*BSP-x CVE-y`) marks a fix,
+     i.e. a subject whose text does not start with `mark affected code`; "mark affected code"
+     commits get a space instead, so the columns stay aligned. Since the `*` is part of the
+     cell, a CVE that is fixed in one branch but only marked in another makes the row differ.
+     Cells are 26 characters wide.
   2. Subject format violations.
   3. Missing commits. For each, it says where the commit is: further back in the same branch
      (searched up to `-d DEPTH`, default 300), only on another local branch, or nowhere.

@@ -251,8 +251,22 @@ Name it check_cve_commits.sh
 
 
 
+
+
 ==============================================================================
 ||||||||||||||||||||||||||||||||||||||--2--|||||||||||||||||||||||||||||||||||
+cherry-pick from xxxDEV to ONE repos
+cve_cherry_pick_xxx.sh
+==============================================================================
+
+ok, now prepare another script, similar to the cve_cherry_pick but with these differences:
+the commit of source repo must not start with BSP-XXXX but exactly with 3 x char, eg instead of BSP-XXXXX it will be xxx-XXXXX, where the first 3 char are exactly "x"
+and when doing cherry-pick to target repo and source, a git commit --amend willedit be done to replace xxx with BSP, in order to copmply with standard commit message BSP-XXXXX CVE-YYYY-ZZZZZ ...
+always prompt before doing operation,, showing the oneline of commit message
+
+
+==============================================================================
+||||||||||||||||||||||||||||||||||||||--3--|||||||||||||||||||||||||||||||||||
 replicate cherry-pick FROM ONE to ALL OTHER repos
 cve_cherry_pick.sh
 ==============================================================================
@@ -267,16 +281,188 @@ else do a git cherry-pick of source commit ID.
 At end show git log of last commit, to show it has been added.
 
 ==============================================================================
-||||||||||||||||||||||||||||||||||||||--2--|||||||||||||||||||||||||||||||||||
-cherry-pick from xxxDEV to ONE repos
-cve_cherry_pick_xxx.sh
+||||||||||||||||||||||||||||||||||||||--4|||||||||||||||||||||||||||||||||||
+prepare file of new kernel version for next BSP
+commitChangesList.sh [-o <FILE[commitChangesList.txt]>]
 ==============================================================================
+prepare a script which moves to folder (currently it is) ~/WS/CVE/
+then move into each subfolder and branch specified in file_listing_repos_and_branches_for_Kernel.md
+for each of them do:
+ git pull --rebase
+ find the last commit pushed to origin and save it as pushed_commit
+ find the last commit (HEAD) and save it as local_commit
+ check that the local_commit is ahead of pushed_commit
+repeat this for all items of file_listing_repos_and_branches_for_Kernel.md
+save into a file the following infos
 
-ok, now prepare another script, similar to the cve_cherry_pick but with these differences:
-the commit of source repo must not start with BSP-XXXX but exactly with 3 x char, eg instead of BSP-XXXXX it will be xxx-XXXXX, where the first 3 char are exactly "x"
-and when doing cherry-pick to target repo and source, a git commit --amend willedit be done to replace xxx with BSP, in order to copmply with standard commit message BSP-XXXXX CVE-YYYY-ZZZZZ ...
-always prompt before doing operation,, showing the oneline of commit message
+<repo>	<branch>		   = from <pushed_commit> to <local_commit>
+example 
+LKE     ti-rt-linux-5.10.y = from c9f59ac99b28c8cda133c55393d1dbfd3197c948 to 85513c7097d22e26d28d3e616ebe562992337297
+name this script as commitChangesList.sh, write also a commitChangesList.md and let claude project know about it
+suggest me if there are more suitable names for indicated variables and filename
 
 
+==============================================================================
+||||||||||||||||||||||||||||||||||||||--5--|||||||||||||||||||||||||||||||||||
+INFO FILE: bb files for yocto bb recipes
+file_listing_branches_and_recipes_for_YoctoBSP.md 
+==============================================================================
+prepare a file named file_listing_branches_and_recipes_for_YoctoBSP.md used to have a fixed file containing items.
+This file will tell which yocto bb recipes file should be found under each branch in (currentrly) path ~/WS/CVE/yocto-meta-exorint/recipes-kernel/linux 
+
+for git switch exorint-3.x.x following files should be found:
+linux-imx-rt_5.10.bb
+linux-stm_5.10.bb
+linux-ti_5.10.bb
+
+for git switch exorint-scarthgap following files should be found:
+linux-imx-rt_5.10.bb 
+linux-ti_5.10.bb 
+
+for git switch exorint-scarthgap-ab following files should be found:
+linux-imx-rt_5.10.bb
+linux-ti_5.10.bb 
+
+for git switchexorint-scarthgap-unstable following files should be found:
+linux-imx-rt_5.10.bb
+linux-ti_5.10.bb 
+
+
+
+==============================================================================
+||||||||||||||||||||||||||||||||||||||--6--|||||||||||||||||||||||||||||||||||
+Update kernel commit into BSP
+update_yocto_srcrev.sh 
+==============================================================================
+prepare a script which uses informations found in following files:
+1) file_listing_branches_and_recipes_for_YoctoBSP.md
+2) commitChangesList.txt (its first line starting with # is a comment)
+
+Move to folder of yocto recipes for BSP (currently found in) ~/WS/CVE/yocto-meta-exorint/recipes-kernel/linux
+do a git switch to any yocto branch listed in file file_listing_branches_and_recipes_for_YoctoBSP.md (column named "Branch") and then a git pull --rebase
+for each switch:
+ verify that there are the yocto recipe files listed in same file (column named "Recipe")
+ edit each of these files as follows:
+  find values (strings among "") of following variables 
+	SRCNAME: it appears only once in each file, and it is the name of the kernel repo (currently first column of commitChangesList.txt)
+	Then there may be one or more couples of variables (in two consecutive lines) 
+	SRCBRANCH: it is the name of the kernel branch of selected kernel repo (currently second column of commitChangesList.txt)
+	SRCREV: it is the last known pushed_commit (before git pull --rebase) that is the value after from in file commitChangesList.txt (currently third column of commitChangesList.txt)
+ for example:
+	SRCNAME = "imx6linux"
+	SRCBRANCH = "lf-5.10.y"
+	SRCREV = "9d83f3cf7e0dc719f51451f94eeee7b03973c4a0"
+ there is always only one SRCNAME for each file, but in some files there may be two sets SRCBRANCH and two SRCREV values,
+ so in these cases repeat operations for each set
+ 
+ use lines of file commitChangesList.txt and identify its line containing:
+  repo = value of SRCNAME
+  branch = value of SRCBRANCH
+  and check if read value of SRCREV is the same as pushed_commit in file commitChangesList.txt (that is the value after "from")
+  if they differ, check if it SRCREV appears in a previous commit, inform user that SRCREV has changed, 
+  and ask if user wants to continue, replacing the found SRCREV with local_commit of commitChangesList.txt (that is the value after "to").
+  At the end, in the bb recipe file SRCREV value will be replaced with local_commit
+  
+  before writing prompt user to confirm change from ... to ...
+  
+
+
+For example we have an yocto recipe file:
+
+DESCRIPTION = "Linux TI Kernel"
+SECTION = "kernel"
+LICENSE = "GPL-2.0-only"
+LIC_FILES_CHKSUM = "file://COPYING;md5=6bc538ed5bd9a7fc9398086aedcd7e46"
+
+SRCNAME = "lke"
+SRCBRANCH = "ti-rt-linux-5.10.y"
+SRCREV = "9ccb92c46aee4b4a714e089f5e8ccb97721f9005"
+
+SRCBRANCH:us01-ca16 = "ti-rt-linux-5.10.y_pgd_ca"
+SRCREV:us01-ca16 = "c9f59ac99b28c8cda133c55393d1dbfd3197c948"
+
+[...]
+
+and in commitChangesList.txt we have lines:
+# repo       branch                      = from pushed_commit                            to local_commit
+lke          ti-rt-linux-5.10.y_pgd_ca   = from c9f59ac99b28c8cda133c55393d1dbfd3197c948 to 85513c7097d22e26d28d3e616ebe562992337297
+lke          ti-rt-linux-5.10.y-unstable = from afa565267dd5e782bdae206a29e3f6462256e2ab to 1e1cec8a80a5a148bc0bfe118706d105b2cc1027
+lke          ti-rt-linux-5.10.y          = from 9ccb92c46aee4b4a714e089f5e8ccb97721f9005 to 027dc08c200d37c6f52480a2fdd46aa1a457bb50
+imx6linux    lf-5.10.y                   = from 9d83f3cf7e0dc719f51451f94eeee7b03973c4a0 to ee32a0a02358f4a47ce3b6f52e7312c24e5e053e
+imx6linux    lf-5.10.y-unstable          = from e420a862b68e3bf67d07ff2e27850ae9349c7814 to e57fa3d511fbfd3b3cd149d968de177b3b114be9
+stm32_linux  v5.10-stm32mp               = from ed3bf13f3c60e5b2e26a98040217ef2b9e2f3c1b to 7eed0ac11e4490f88f74f45ed0d6c261b558ac8c
+
+then replace 
+SRCREV = "9ccb92c46aee4b4a714e089f5e8ccb97721f9005"
+with 
+SRCREV = "027dc08c200d37c6f52480a2fdd46aa1a457bb50"
+
+and replace second set (which is found in this example):
+SRCREV:us01-ca16 = "c9f59ac99b28c8cda133c55393d1dbfd3197c948"
+with
+SRCREV:us01-ca16 = "85513c7097d22e26d28d3e616ebe562992337297"
+
+at end write also an md file to describe how to rebuild script if moved on another project
+
+
+PS: Claude added also AUTOMATIC COMMIT, BUT BEFORE NEED TO AMENd XXX / bsp MESSAGERS!!!!!!!!!!!!
+
+==============================================================================
+||||||||||||||||||||||||||||||||||||||--7--|||||||||||||||||||||||||||||||||||
+pushAllKernels.sh
+==============================================================================
+Prepare a script which switches to all repo and branches of file_listing_repos_and_branches_for_Kernel.md
+and for each of them do:
+check with git status that they are ready to be pushed (all stages have been committed, there are no pending operations like cherry pick)
+git switch to repo and branch
+git pull --rebase
+git push
+after each push ,before git switch, prompt user
+
+call this script pushAllKernels.sh
+prepare also an md  file to reproduce script
+
+==============================================================================
+||||||||||||||||||||||||||||||||||||||--8--|||||||||||||||||||||||||||||||||||
+pushAllRecipes.sh
+==============================================================================
+prepare a script which moves to folder of yocto recipes for BSP (currently found in) ~/WS/CVE/yocto-meta-exorint/recipes-kernel/linux
+does a git swith to all recipes of relative branch specified in file_listing_branches_and_recipes_for_YoctoBSP.md
+and, for each of them does:
+git pull --rebase
+chech with git status if a push can be done safely
+do git push
+Name it pushAllRecipes.sh, prepare md file  and update claude.md
+
+
+==============================================================================
+||||||||||||||||||||||||||||||||||||||--11--|||||||||||||||||||||||||||||||||||
+releaseKernelsAndRecipes.sh
+NOT YET DONE
+==============================================================================
+do a single script which merges and optimizes all operation of following scripts:
+ commitChangesList.sh 
+ pushAllKernels.sh  
+ update_yocto_srcrev.sh.
+ pushAllRecipes.sh 
+This new script's responsability comes from previous scripts in this order:
+1) commitChangesList.sh provides a list of new commit hashes for each kernel repo's branch to have informations to update yocto recipes
+2) pushAllKernels.sh is done after previous step, making making local_commit = pushed_commit for each kernel branch
+3) update_yocto_srcrev.sh updates yocto recipes' SRCREV value with the new after kernel has been pushed
+4) pushAllRecipes.sh pushes to origin the new recipes, poining to new kernels
+
+
+==============================================================================
+||||||||||||||||||||||||||||||||||||||--100--|||||||||||||||||||||||||||||||||||
+night_and_after.sh
+==============================================================================
+prepare a script refactoring the operations of following files:
+execute 
+- nightRebuildToFindObjects.sh with hardwired answer y (cleanup before rebuild)
+modify it in order that output file has no the .sh extension coming from $0.
+Then execute instructions from 
+filter_defconfigs.sh using the above output file
+Then execute
+-findObjects.sh 
 
 

@@ -1,0 +1,71 @@
+prepare a script which uses informations found in following files:
+1) file_listing_branches_and_recipes_for_YoctoBSP.md
+2) commitChangesList.txt (its first line starting with # is a comment)
+
+Move to folder of yocto recipes for BSP (currently found in) ~/WS/CVE/yocto-meta-exorint/recipes-kernel/linux
+do a git switch to any yocto branch listed in file file_listing_branches_and_recipes_for_YoctoBSP.md (column named "Branch")
+for each switch:
+ verify that there are the yocto recipe files listed in same file (column named "Recipe")
+ edit each of these files as follows:
+  find values (strings among "") of following variables 
+	SRCNAME: it appears only once in each file, and it is the name of the kernel repo (currently first column of commitChangesList.txt)
+	
+	then there may be one or more couples of variables (in two consecutive lines) 
+	SRCBRANCH: it is the name of the kernel branch of selected kernel repo (currently second column of commitChangesList.txt)
+	SRCREV: it is the pushed_commit, that is the value after from in file commitChangesList.txt (currently third column of commitChangesList.txt)
+ for example:
+	SRCNAME = "imx6linux"
+	SRCBRANCH = "lf-5.10.y"
+	SRCREV = "9d83f3cf7e0dc719f51451f94eeee7b03973c4a0"
+ there is always only one SRCNAME for each file, but in some files there may be two sets SRCBRANCH and two SRCREV values,
+ so in these cases repeat operations for each set
+ 
+ use lines of file commitChangesList.txt and identify its line containing:
+  repo = value of SRCNAME
+  branch = value of SRCBRANCH
+  and check that value of SRCREV is the same as pushed_commit in file commitChangesList.txt (that is the value after "from", currently the third item)
+  if it is different inform user and prompt to exit for further check
+  else, if SRCREV value matches with pushed_commit, edit the bb recipe file you are editing 
+  by replacing SRCREV value with local_commit (the value after "to", currently the fourth item)
+  
+  before writing prompt user to confirm change from ... to ...
+
+For example we have an yocto recipe file:
+
+DESCRIPTION = "Linux TI Kernel"
+SECTION = "kernel"
+LICENSE = "GPL-2.0-only"
+LIC_FILES_CHKSUM = "file://COPYING;md5=6bc538ed5bd9a7fc9398086aedcd7e46"
+
+SRCNAME = "lke"
+SRCBRANCH = "ti-rt-linux-5.10.y"
+SRCREV = "9ccb92c46aee4b4a714e089f5e8ccb97721f9005"
+
+SRCBRANCH:us01-ca16 = "ti-rt-linux-5.10.y_pgd_ca"
+SRCREV:us01-ca16 = "c9f59ac99b28c8cda133c55393d1dbfd3197c948"
+
+[...]
+
+and in commitChangesList.txt we have lines:
+# repo       branch                      = from pushed_commit                            to local_commit
+lke          ti-rt-linux-5.10.y_pgd_ca   = from c9f59ac99b28c8cda133c55393d1dbfd3197c948 to 85513c7097d22e26d28d3e616ebe562992337297
+lke          ti-rt-linux-5.10.y-unstable = from afa565267dd5e782bdae206a29e3f6462256e2ab to 1e1cec8a80a5a148bc0bfe118706d105b2cc1027
+lke          ti-rt-linux-5.10.y          = from 9ccb92c46aee4b4a714e089f5e8ccb97721f9005 to 027dc08c200d37c6f52480a2fdd46aa1a457bb50
+imx6linux    lf-5.10.y                   = from 9d83f3cf7e0dc719f51451f94eeee7b03973c4a0 to ee32a0a02358f4a47ce3b6f52e7312c24e5e053e
+imx6linux    lf-5.10.y-unstable          = from e420a862b68e3bf67d07ff2e27850ae9349c7814 to e57fa3d511fbfd3b3cd149d968de177b3b114be9
+stm32_linux  v5.10-stm32mp               = from ed3bf13f3c60e5b2e26a98040217ef2b9e2f3c1b to 7eed0ac11e4490f88f74f45ed0d6c261b558ac8c
+
+then replace 
+SRCREV = "9ccb92c46aee4b4a714e089f5e8ccb97721f9005"
+with 
+SRCREV = "027dc08c200d37c6f52480a2fdd46aa1a457bb50"
+
+and replace second set (which is found in this example):
+SRCREV:us01-ca16 = "c9f59ac99b28c8cda133c55393d1dbfd3197c948"
+with
+SRCREV:us01-ca16 = "85513c7097d22e26d28d3e616ebe562992337297"
+
+at end write also an md file to describe how to rebuild script if moved on another project
+
+
+also rewrite this prompt as improved.txt

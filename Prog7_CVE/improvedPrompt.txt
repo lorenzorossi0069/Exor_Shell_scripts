@@ -1,0 +1,60 @@
+Write a bash script update_yocto_srcrev.sh in ~/WS/CVE that updates the kernel commit pinned by
+the Yocto BSP recipes, plus update_yocto_srcrev.md with the notes needed to rebuild it in another project.
+
+Inputs (both next to the script):
+1. file_listing_branches_and_recipes_for_YoctoBSP.md: Markdown table, rows
+   | <n> | `<branch>` | `<recipe>` |   ("Branch" and "Recipe" columns).
+2. commitChangesList.txt (written by commitChangesList.sh): lines starting with # are comments;
+   every other line is
+   <repo>  <branch>  = from <pushed_commit> to <local_commit>   [optional "# WARNING ..." note]
+   Lines that don't match (e.g. "= ERROR: ...") must be reported and ignored.
+
+Repo and folder: the Yocto layer ~/WS/CVE/yocto-meta-exorint, recipes in recipes-kernel/linux.
+Work from that folder.
+
+For each branch in the "Branch" column (in table order, each branch once):
+- git switch to it;
+- check that each of its recipes (the "Recipe" column) exists;
+- in each recipe read the quoted values of:
+  - SRCNAME: must appear exactly once; it is the kernel repo (1st column of the commit list);
+  - every pair of consecutive lines SRCBRANCH[:x] / SRCREV[:x] (same optional override suffix
+    :x on both, e.g. SRCBRANCH:us01-ca16 / SRCREV:us01-ca16); there may be one or more pairs;
+- for each pair, find the commit-list line with repo = SRCNAME and branch = SRCBRANCH:
+  - SRCREV == local_commit: already updated, say so and do nothing;
+  - SRCREV == pushed_commit: ask "Change SRCREV[:x] from <pushed_commit> to <local_commit>?" and,
+    if confirmed, replace the value on that line only;
+  - no matching line, or SRCREV differs from pushed_commit: tell the user and ask whether to exit
+    for further checks (no = skip that pair and go on).
+- after the recipes of a branch, if anything changed, show the diffstat and ask to commit
+  (default message as in the existing commits, e.g. "Kernel TI / IMX / STM32 CVE update", naming
+  only the recipes changed), revert and go on, or stop there: the next git switch needs a clean tree.
+
+Safety:
+- Before switching, stop (exit 2, nothing touched) if the Yocto repo has uncommitted changes to
+  tracked files, a merge/rebase/cherry-pick in progress, or an editor swap file (.*.swp) in the
+  recipe folder.
+- At the end switch back to the original branch, unless edits were left uncommitted.
+- Never push.
+- Option -n: dry run that reads the branches with git show, without switching or editing.
+- Options -c FILE (commit list) and -m MESSAGE (commit message); environment variables
+  YOCTO_LIST_MD, YOCTO_REPO, COMMIT_LIST to override paths for tests; read answers from stdin.
+- Exit status: 0 done, 1 something skipped/declined/stopped, 2 usage or setup error.
+
+Example. Recipe:
+  SRCNAME = "lke"
+  SRCBRANCH = "ti-rt-linux-5.10.y"
+  SRCREV = "9ccb92c46aee4b4a714e089f5e8ccb97721f9005"
+
+  SRCBRANCH:us01-ca16 = "ti-rt-linux-5.10.y_pgd_ca"
+  SRCREV:us01-ca16 = "c9f59ac99b28c8cda133c55393d1dbfd3197c948"
+Commit list:
+  # repo  branch                     = from pushed_commit                            to local_commit
+  lke     ti-rt-linux-5.10.y_pgd_ca  = from c9f59ac99b28c8cda133c55393d1dbfd3197c948 to 85513c7097d22e26d28d3e616ebe562992337297
+  lke     ti-rt-linux-5.10.y         = from 9ccb92c46aee4b4a714e089f5e8ccb97721f9005 to 027dc08c200d37c6f52480a2fdd46aa1a457bb50
+Result (after confirmation):
+  SRCREV = "027dc08c200d37c6f52480a2fdd46aa1a457bb50"
+  SRCREV:us01-ca16 = "85513c7097d22e26d28d3e616ebe562992337297"
+
+Test it with a dry run on the real repo and with real runs on a throwaway clone only.
+The md file must give: purpose, requirements, input formats with the regexes used, the algorithm
+step by step, options, what to change when moving it to another project, and how it was tested.

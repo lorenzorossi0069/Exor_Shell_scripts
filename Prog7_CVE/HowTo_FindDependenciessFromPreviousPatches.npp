@@ -1,0 +1,113 @@
+find CVE commits with git Log L
+https://chatgpt.com/g/g-p-68ef553972a08191b229712f2bf4e770-git/c/6aff0e22-5bac-83ed-b82b-80b7a1137a4d 
+
+use git log -L '</from/>,</to/>:<file>
+/xxx/ is regular expression for xxx
+
+explain git log -L '/ipv6_rpl_srh_rcv/,/}/:net/ipv6/exthdrs.c'
+
+The command:
+
+git log -L '/ipv6_rpl_srh_rcv/,/^}/:net/ipv6/exthdrs.c'
+
+is used to show the history of changes to a specific function in a source file, rather than showing the history of the entire file.
+
+Let's break it down.
+
+1. git log
+Normally:
+
+git log
+
+shows the commit history of the repository.
+
+You can restrict it to a particular file:
+
+git log -- net/ipv6/exthdrs.c
+
+This shows commits that modified that file, but not necessarily which changes affected a particular function.
+
+2. -L option
+The -L option allows you to follow the history of a specific line range or function.
+
+Its general syntax is:
+
+git log -L <start>,<end>:<file>
+
+In your example:
+
+-L '/ipv6_rpl_srh_rcv/,/^}/:net/ipv6/exthdrs.c'
+
+there are three parts.
+
+A. /ipv6_rpl_srh_rcv/
+This is a regular expression identifying the starting line.
+
+Git searches for a line matching ipv6_rpl_srh_rcv.
+
+For example, it might find:
+
+static int ipv6_rpl_srh_rcv(struct sk_buff *skb)
+{
+
+This identifies the beginning of the function.
+
+B. /^}/
+This is the regular expression identifying the ending line.
+
+^ means beginning of the line.
+
+} is the closing brace.
+
+Therefore, Git searches for a line beginning with }.
+
+This identifies the end of the function, assuming the function's closing brace is formatted that way.
+
+C. :net/ipv6/exthdrs.c
+This specifies the source file containing the function.
+
+3. What does Git actually show?
+Git displays the commits that modified the selected function, together with the corresponding patches.
+
+For example, the output might look like:
+
+commit abc123
+Author: ...
+Date: ...
+
+    Fix IPv6 RPL SRH validation
+
+diff --git a/net/ipv6/exthdrs.c b/net/ipv6/exthdrs.c
+...
+Then you can see how the function changed in that commit.
+
+Git uses its history and diff-tracking mechanism to follow the selected code across earlier versions, even if the function's line numbers change.
+
+4. Useful variations
+Command
+
+Meaning
+
+git log -L ...
+
+Show history and patches of the function
+
+git log -L ... --oneline
+
+Show compact commit information
+
+git log -L ... --all
+
+Search history across all refs
+
+git log -- net/ipv6/exthdrs.c
+
+Show history of the entire file
+
+git blame -L 100,150 net/ipv6/exthdrs.c
+
+Show who last modified each line in that range
+
+Important: -L is particularly useful when investigating CVEs or kernel fixes because you can trace the evolution of the vulnerable function and identify the commits that introduced or fixed particular code.
+
+For example, if you are investigating ipv6_rpl_srh_rcv(), this command lets you inspect its historical changes without having to examine every modification to exthdrs.c.

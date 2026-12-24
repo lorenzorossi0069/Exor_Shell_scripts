@@ -6,6 +6,9 @@
 # With -S it first switches each repo to the requested branch (git switch), and at the
 # end switches every repo back to the branch it was on.
 # It never commits, resets or rewrites anything.
+#
+# Environment (for testing): CVE_LIST_MD = file with the repo/branch table
+# (default: file_listing_repos_and_branches_for_Kernel.md next to this script).
 
 set -u
 
@@ -14,6 +17,8 @@ usage() {
 Usage: $(basename "$0") [-n N] [-d DEPTH] [-S] [-H] [REPO[:BRANCH]...]
 
 Compare the last N commits of each REPO:BRANCH pair and report:
+  0. a table of the commits side by side ("*" before "BSP-x CVE-y" = the text does not
+     start with "mark affected code", i.e. a real fix)
   1. subjects not in the form "BSP-<id> CVE-<yyyy>-<nnnnn> <text>"
   2. commits missing from the last N of some pair (and where they are, if anywhere)
   3. commits whose full message (subject + body) differs between pairs
@@ -29,8 +34,9 @@ Options:
   -H         check only the checked-out branch (HEAD) of lke, imx6linux, stm32_linux
   -h         show this help
 
-Without REPO arguments, these pairs (repos next to this script) are checked, in order:
-$(for t in "${DEFAULT_TARGETS[@]}"; do echo "  $t"; done)
+Without REPO arguments, the pairs listed in the table of $(basename "$LIST_MD")
+(repos next to this script) are checked, in order:
+$(if ((${#DEFAULT_TARGETS[@]})); then for t in "${DEFAULT_TARGETS[@]}"; do echo "  $t"; done; else echo "  (none: no pairs found in $LIST_MD)"; fi)
 A REPO given without ":BRANCH" uses its checked-out branch (HEAD).
 
 With -S, before switching, every repo must have no uncommitted changes to tracked files and no
@@ -41,15 +47,15 @@ Exit status: 0 all consistent, 1 differences found, 2 usage or repository error.
 EOF
 }
 
-# Repo:branch pairs checked by default (repo paths relative to this script).
-DEFAULT_TARGETS=(
-	"lke:ti-rt-linux-5.10.y_pgd_ca"
-	"lke:ti-rt-linux-5.10.y-unstable"
-	"lke:ti-rt-linux-5.10.y"
-	"imx6linux:lf-5.10.y"
-	"imx6linux:lf-5.10.y-unstable"
-	"stm32_linux:v5.10-stm32mp"
-)
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# Repo:branch pairs checked by default (repo paths relative to this script), read from the
+# table in the shared list file, the same one read by cve_cherry_pick.sh and cve_cherry_pick_xxx.sh.
+LIST_MD=${CVE_LIST_MD:-$script_dir/file_listing_repos_and_branches_for_Kernel.md}
+DEFAULT_TARGETS=()
+if [ -f "$LIST_MD" ]; then
+	mapfile -t DEFAULT_TARGETS < <(sed -nE 's/^\|[[:space:]]*[0-9]+[[:space:]]*\|[[:space:]]*`([^`]+)`[[:space:]]*\|[[:space:]]*`([^`]+)`.*$/\1:\2/p' "$LIST_MD")
+fi
 
 N=""
 DEPTH=300
@@ -67,12 +73,15 @@ while getopts "n:d:SHh" opt; do
 done
 shift $((OPTIND - 1))
 
-script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [ $# -gt 0 ]; then
 	specs=("$@")
 elif ((USE_HEAD)); then
 	specs=("$script_dir/lke" "$script_dir/imx6linux" "$script_dir/stm32_linux")
 else
+	if ! ((${#DEFAULT_TARGETS[@]})); then
+		echo "ERROR: no repo/branch pairs found in the table of $LIST_MD" >&2
+		exit 2
+	fi
 	specs=()
 	for t in "${DEFAULT_TARGETS[@]}"; do specs+=("$script_dir/$t"); done
 fi
@@ -188,6 +197,7 @@ if ((SWITCH)); then
 fi
 
 FORMAT_RE='^BSP-[0-9]+ CVE-[0-9]{4}-[0-9]+ +[^ ]'
+MARK_TEXT='mark affected code' # subject text starting with this = "mark affected code" commit (no "*" in the table)
 CVE_RE='CVE-[0-9]{4}-[0-9]+'
 
 problems=0
@@ -245,7 +255,10 @@ for ((i = 0; i < nrepos; i++)); do
 		echo "$key" >>"$tmp/order.$i"
 
 		if [[ $subject =~ $FORMAT_RE ]]; then
-			label[$i|$p]=$(cut -d' ' -f1,2 <<<"$subject")
+			# text after "BSP-<id> CVE-<id>", case-insensitive: "*" = fix, " " = mark
+			text=$(sed -E 's/^BSP-[0-9]+ CVE-[0-9]{4}-[0-9]+ +//' <<<"$subject")
+			if [[ ${text,,} == "$MARK_TEXT"* ]]; then fix=" "; else fix="*"; fi
+			label[$i|$p]="$fix$(cut -d' ' -f1,2 <<<"$subject")"
 		else
 			label[$i|$p]="!! ${subject:0:21}"
 			badfmt+=("${names[i]} #$p ${h:0:10}  $subject")
@@ -263,8 +276,9 @@ for ((i = 0; i < nrepos; i++)); do
 done
 
 echo
-echo "${BOLD}Commits by position (1 = newest, * = row differs)${RESET}"
-W=24
+echo "${BOLD}Commits by position (1 = newest, * before # = row differs,"
+echo "*BSP-x CVE-y = fix, BSP-x CVE-y without * = \"$MARK_TEXT...\")${RESET}"
+W=26
 printf '    %-3s' '#'
 for ((i = 0; i < nrepos; i++)); do printf ' %-*s' "$W" "[$((i + 1))]"; done
 echo

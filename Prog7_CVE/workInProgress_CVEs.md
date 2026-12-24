@@ -14,8 +14,9 @@ closed, to check progress without opening Jira.
 ./workInProgress_CVEs.sh [-o output_file] [-h]
 ```
 
-Default output file: `workInProgress_CVEs.txt` in the current directory. `-h` prints the header
-comment of the script (lines 2–15) as help.
+Default output file: `workInProgress_CVEs.txt` in the folder of the script, wherever it is launched
+from. A relative name given with `-o` is relative to the current directory. `-h` prints the header
+comment of the script (lines 2–14) as help.
 
 ## Requirements
 
@@ -43,7 +44,11 @@ comment of the script (lines 2–15) as help.
 6. **Safe write:** write to a temporary file next to the output (`mktemp "<out>.XXXXXX"`) and
    `mv` it into place only at the end; the temporary file is removed on failure. At the end print
    `Saved to <file>`.
-7. **Tools:** `bash`, `curl`, `jq`, `column`. It stops at the start if `curl` or `jq` is missing.
+7. **Show the Analysis section at the end:** after `Saved to <file>`, print section 1 (title and
+   table) on the terminal. It is read back from the saved file with `sed`, from the line starting
+   with `=== 1. ` to the next blank line, so changing the section title number or the blank line
+   after each section would break it. The file itself still has both sections.
+8. **Tools:** `bash`, `curl`, `jq`, `column`. It stops at the start if `curl` or `jq` is missing.
    `set -euo pipefail`.
 
 ## Credentials
